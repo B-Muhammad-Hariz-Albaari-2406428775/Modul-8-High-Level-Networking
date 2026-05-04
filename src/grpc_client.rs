@@ -1,15 +1,20 @@
+use tonic::transport::Channel;
+use tokio::sync::mpsc;
+use tokio_stream::wrappers::ReceiverStream;
+use tokio::io::{self, AsyncBufReadExt};
+
 pub mod services {
     tonic::include_proto!("services");
 }
 
 use services::{
-    chat_service_client::ChatServiceClient, payment_service_client::PaymentServiceClient,
-    transaction_service_client::TransactionServiceClient, ChatMessage, PaymentRequest,
-    TransactionRequest,
+    payment_service_client::PaymentServiceClient, PaymentRequest,
+    transaction_service_client::TransactionServiceClient, TransactionRequest,
 };
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
+    // --- 1. UNARY TEST ---
     let mut client = PaymentServiceClient::connect("http://[::1]:50051").await?;
     let request = tonic::Request::new(PaymentRequest {
         user_id: "user_123".to_string(),
@@ -17,6 +22,16 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     });
     let response = client.process_payment(request).await?;
     println!("RESPONSE={:?}", response.into_inner());
+
+    // --- 2. SERVER STREAMING TEST ---
+    let mut transaction_client = TransactionServiceClient::connect("http://[::1]:50051").await?;
+    let request = tonic::Request::new(TransactionRequest {
+        user_id: "user_123".to_string(),
+    });
+    let mut stream = transaction_client.get_transaction_history(request).await?.into_inner();
+    while let Some(transaction) = stream.message().await? {
+        println!("Transaction: {:?}", transaction);
+    }
 
     Ok(())
 }
